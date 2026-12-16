@@ -1,0 +1,12 @@
+daifugo-web/
+ ├── backend/               ... サーバー側のプログラムを入れる場所
+ │    ├── package.json      ... バックエンドの設定ファイル
+ │    ├── server.ts         ... サーバーのメインプログラム
+ │    └── gameLogic.ts      ... 大富豪のルール判定やカード処理
+ ├── frontend/              ... 画面（プレイヤーが見るUI）のプログラム
+ │    ├── package.json      ... フロントエンドの設定ファイル
+ │    ├── src/
+ │    │    ├── App.tsx      ... メインの画面表示
+ │    │    ├── types.ts     ... フロント・バック共通のデータモデル
+ │    │    └── components/  ... カードやボタンなどの部品
+ └── README.md
