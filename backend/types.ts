@@ -3,11 +3,17 @@ export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs' | 'joker';
 export interface Card {
   id: string;
   suit: Suit;
-  rank: number; // 3..15 (11=J, 12=Q, 13=K, 14=A, 15=2), 16=Joker
+  rank: number;
   isJoker: boolean;
 }
 
 export type PlayerRank = '大富豪' | '富豪' | '平民' | '貧民' | '大貧民';
+
+export interface ReceivedCards {
+  ids: string[];
+  reason: 'exchange' | '7pass';
+  fromName: string;
+}
 
 export interface Player {
   id: string;
@@ -18,6 +24,8 @@ export interface Player {
   isCpu: boolean;
   isBotSeat: boolean;
   connected: boolean;
+  isSpectator: boolean;
+  receivedCards: ReceivedCards | null;
   hand: Card[];
   finishOrder: number | null;
   rank: PlayerRank | null;

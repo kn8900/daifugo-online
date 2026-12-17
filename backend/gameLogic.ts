@@ -22,12 +22,7 @@ export function createDeck(deckCount: number): Card[] {
   for (let d = 0; d < deckCount; d++) {
     for (const suit of suits) {
       for (let rank = 3; rank <= 15; rank++) {
-        cards.push({
-          id: `d${d}-${suit}-${rank}`,
-          suit,
-          rank,
-          isJoker: false,
-        });
+        cards.push({ id: `d${d}-${suit}-${rank}`, suit, rank, isJoker: false });
       }
     }
     cards.push({ id: `d${d}-joker-1`, suit: 'joker', rank: 16, isJoker: true });
@@ -42,31 +37,18 @@ export function createDeck(deckCount: number): Card[] {
 }
 
 export function sortHand(hand: Card[], isReversed = false): Card[] {
-  const suitOrder: Record<Suit, number> = {
-    spades: 0,
-    hearts: 1,
-    diamonds: 2,
-    clubs: 3,
-    joker: 4,
-  };
+  const suitOrder: Record<Suit, number> = { spades: 0, hearts: 1, diamonds: 2, clubs: 3, joker: 4 };
   return [...hand].sort((a, b) => {
     if (a.isJoker && b.isJoker) return 0;
     if (a.isJoker) return 1;
     if (b.isJoker) return -1;
-    if (a.rank !== b.rank) {
-      return isReversed ? b.rank - a.rank : a.rank - b.rank;
-    }
+    if (a.rank !== b.rank) return isReversed ? b.rank - a.rank : a.rank - b.rank;
     return suitOrder[a.suit] - suitOrder[b.suit];
   });
 }
 
 export function isStrengthReversed(room: RoomState): boolean {
   return room.isRevolution !== room.isElevenBack;
-}
-
-export function getEffectiveRank(card: Card, isReversed: boolean): number {
-  if (card.isJoker) return 16;
-  return isReversed ? 18 - card.rank : card.rank;
 }
 
 export function getRankLabel(rank: number): string {
@@ -82,118 +64,46 @@ export function getRankLabel(rank: number): string {
 }
 
 export function formatCards(cards: Card[]): string {
-  const suitIcon: Record<Suit, string> = {
-    spades: '♠',
-    hearts: '♥',
-    diamonds: '♦',
-    clubs: '♣',
-    joker: '',
-  };
-  return cards
-    .map((c) => (c.isJoker ? 'JOKER' : `${suitIcon[c.suit]}${getRankLabel(c.rank)}`))
-    .join(' ');
+  const suitIcon: Record<Suit, string> = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣', joker: '' };
+  return cards.map((c) => (c.isJoker ? 'JOKER' : `${suitIcon[c.suit]}${getRankLabel(c.rank)}`)).join(' ');
 }
 
 export function addLog(room: RoomState, message: string): void {
   room.logs.push(message);
-  if (room.logs.length > 40) {
-    room.logs.shift();
-  }
+  if (room.logs.length > 40) room.logs.shift();
 }
 
 interface PlayAnalysis {
-  valid: boolean;
-  type: 'single' | 'group' | 'staircase';
-  baseRank: number;
-  length: number;
-  suits: Suit[];
-  isSpade3Return: boolean;
-  virtualRanks: number[]; // ジョーカーが代用した後の実際の数字を格納
+  valid: boolean; type: 'single' | 'group' | 'staircase'; baseRank: number; length: number; suits: Suit[]; isSpade3Return: boolean; virtualRanks: number[];
 }
 
 export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
-  const invalid: PlayAnalysis = {
-    valid: false,
-    type: 'single',
-    baseRank: 0,
-    length: 0,
-    suits: [],
-    isSpade3Return: false,
-    virtualRanks: [],
-  };
-
+  const invalid: PlayAnalysis = { valid: false, type: 'single', baseRank: 0, length: 0, suits: [], isSpade3Return: false, virtualRanks: [] };
   if (cards.length === 0) return invalid;
 
-  // スペ3返し判定
-  if (
-    room.rules.spadeThreeReturn &&
-    cards.length === 1 &&
-    cards[0].suit === 'spades' &&
-    cards[0].rank === 3 &&
-    room.tableCards.length === 1 &&
-    room.tableCards[0].isJoker
-  ) {
-    return {
-      valid: true,
-      type: 'single',
-      baseRank: 99,
-      length: 1,
-      suits: ['spades'],
-      isSpade3Return: true,
-      virtualRanks: [3],
-    };
+  if (room.rules.spadeThreeReturn && cards.length === 1 && cards[0].suit === 'spades' && cards[0].rank === 3 && room.tableCards.length === 1 && room.tableCards[0].isJoker) {
+    return { valid: true, type: 'single', baseRank: 99, length: 1, suits: ['spades'], isSpade3Return: true, virtualRanks: [3] };
   }
 
   const nonJokers = cards.filter((c) => !c.isJoker);
   const jokerCount = cards.length - nonJokers.length;
 
-  // 単体出し
   if (cards.length === 1) {
-    return {
-      valid: true,
-      type: 'single',
-      baseRank: cards[0].isJoker ? 16 : cards[0].rank,
-      length: 1,
-      suits: cards[0].isJoker ? [] : [cards[0].suit],
-      isSpade3Return: false,
-      virtualRanks: [cards[0].isJoker ? 16 : cards[0].rank],
-    };
+    return { valid: true, type: 'single', baseRank: cards[0].isJoker ? 16 : cards[0].rank, length: 1, suits: cards[0].isJoker ? [] : [cards[0].suit], isSpade3Return: false, virtualRanks: [cards[0].isJoker ? 16 : cards[0].rank] };
   }
 
-  // 同数字複数枚（ペア・トリプル・4枚以上）
   if (nonJokers.length === 0) {
-    // ジョーカーのみ複数枚
-    return {
-      valid: true,
-      type: 'group',
-      baseRank: 16,
-      length: cards.length,
-      suits: [],
-      isSpade3Return: false,
-      virtualRanks: Array(cards.length).fill(16),
-    };
+    return { valid: true, type: 'group', baseRank: 16, length: cards.length, suits: [], isSpade3Return: false, virtualRanks: Array(cards.length).fill(16) };
   }
 
   const firstRank = nonJokers[0].rank;
-  const allSameRank = nonJokers.every((c) => c.rank === firstRank);
-  if (allSameRank) {
-    return {
-      valid: true,
-      type: 'group',
-      baseRank: firstRank,
-      length: cards.length,
-      suits: nonJokers.map((c) => c.suit),
-      isSpade3Return: false,
-      virtualRanks: Array(cards.length).fill(firstRank),
-    };
+  if (nonJokers.every((c) => c.rank === firstRank)) {
+    return { valid: true, type: 'group', baseRank: firstRank, length: cards.length, suits: nonJokers.map((c) => c.suit), isSpade3Return: false, virtualRanks: Array(cards.length).fill(firstRank) };
   }
 
-  // 階段判定（3枚以上・同スート連番）
   if (room.rules.staircase && cards.length >= 3 && nonJokers.length >= 1) {
     const targetSuit = nonJokers[0].suit;
-    if (!nonJokers.every((c) => c.suit === targetSuit)) {
-      return invalid;
-    }
+    if (!nonJokers.every((c) => c.suit === targetSuit)) return invalid;
     const sortedRanks = nonJokers.map((c) => c.rank).sort((a, b) => a - b);
     for (let i = 1; i < sortedRanks.length; i++) {
       if (sortedRanks[i] === sortedRanks[i - 1]) return invalid;
@@ -205,69 +115,39 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       const minRank = Math.max(3, sortedRanks[0] - remainingJokers);
       const maxRank = sortedRanks[sortedRanks.length - 1] + (remainingJokers - (sortedRanks[0] - minRank));
       if (maxRank <= 15) {
-        return {
-          valid: true,
-          type: 'staircase',
-          baseRank: isStrengthReversed(room) ? maxRank : minRank,
-          length: cards.length,
-          suits: [targetSuit],
-          isSpade3Return: false,
-          virtualRanks: Array.from({ length: cards.length }, (_, i) => minRank + i),
-        };
+        return { valid: true, type: 'staircase', baseRank: isStrengthReversed(room) ? maxRank : minRank, length: cards.length, suits: [targetSuit], isSpade3Return: false, virtualRanks: Array.from({ length: cards.length }, (_, i) => minRank + i) };
       }
     }
   }
-
   return invalid;
 }
 
 export function canPlayCards(cards: Card[], room: RoomState): { valid: boolean; reason?: string; analysis?: PlayAnalysis } {
   const analysis = analyzeCards(cards, room);
-  if (!analysis.valid) {
-    return { valid: false, reason: '出せないカードの組み合わせです' };
-  }
-
-  if (room.tableCards.length === 0) {
-    return { valid: true, analysis };
-  }
-
-  if (analysis.isSpade3Return) {
-    return { valid: true, analysis };
-  }
+  if (!analysis.valid) return { valid: false, reason: '出せないカードの組み合わせです' };
+  if (room.tableCards.length === 0) return { valid: true, analysis };
+  if (analysis.isSpade3Return) return { valid: true, analysis };
 
   const tableAnalysis = analyzeCards(room.tableCards, room);
-  if (analysis.length !== tableAnalysis.length) {
-    return { valid: false, reason: '場の枚数と一致していません' };
-  }
-  if (analysis.type !== tableAnalysis.type) {
-    return { valid: false, reason: '場の出し方（単体/複数/階段）と一致していません' };
-  }
+  if (analysis.length !== tableAnalysis.length) return { valid: false, reason: '場の枚数と一致していません' };
+  if (analysis.type !== tableAnalysis.type) return { valid: false, reason: '場の出し方（単体/複数/階段）と一致していません' };
 
-  // しばり判定
   if (room.rules.suitLock && room.suitLock && room.suitLock.length > 0) {
     const nonJokers = cards.filter((c) => !c.isJoker);
     if (nonJokers.length > 0) {
       const requiredSorted = [...room.suitLock].sort();
       const currentSorted = nonJokers.map((c) => c.suit).sort();
-      if (
-        requiredSorted.length === currentSorted.length &&
-        !requiredSorted.every((s, idx) => s === currentSorted[idx])
-      ) {
+      if (requiredSorted.length === currentSorted.length && !requiredSorted.every((s, idx) => s === currentSorted[idx])) {
         return { valid: false, reason: 'スートしばり中です' };
       }
     }
   }
 
   const reversed = isStrengthReversed(room);
-  const currentStrength =
-    analysis.baseRank === 16 ? 16 : reversed ? 18 - analysis.baseRank : analysis.baseRank;
-  const tableStrength =
-    tableAnalysis.baseRank === 16 ? 16 : reversed ? 18 - tableAnalysis.baseRank : tableAnalysis.baseRank;
+  const currentStrength = analysis.baseRank === 16 ? 16 : reversed ? 18 - analysis.baseRank : analysis.baseRank;
+  const tableStrength = tableAnalysis.baseRank === 16 ? 16 : reversed ? 18 - tableAnalysis.baseRank : tableAnalysis.baseRank;
 
-  if (currentStrength <= tableStrength) {
-    return { valid: false, reason: '場のカードより強いカードを出してください' };
-  }
-
+  if (currentStrength <= tableStrength) return { valid: false, reason: '場のカードより強いカードを出してください' };
   return { valid: true, analysis };
 }
 
@@ -276,11 +156,10 @@ export function findNextActivePlayerIndex(room: RoomState, fromIndex: number, st
   let idx = fromIndex;
   let remaining = steps;
   let safety = 0;
-
   while (remaining > 0 && safety < total * 2) {
     idx = (idx + 1) % total;
     safety++;
-    if (room.players[idx].finishOrder === null) {
+    if (room.players[idx].finishOrder === null && !room.players[idx].isSpectator) {
       remaining--;
     }
   }
@@ -288,14 +167,8 @@ export function findNextActivePlayerIndex(room: RoomState, fromIndex: number, st
 }
 
 export function assignRankLabel(finishOrder: number, totalPlayers: number): PlayerRank {
-  if (totalPlayers === 2) {
-    return finishOrder === 1 ? '大富豪' : '大貧民';
-  }
-  if (totalPlayers === 3) {
-    if (finishOrder === 1) return '大富豪';
-    if (finishOrder === 2) return '平民';
-    return '大貧民';
-  }
+  if (totalPlayers === 2) return finishOrder === 1 ? '大富豪' : '大貧民';
+  if (totalPlayers === 3) return finishOrder === 1 ? '大富豪' : finishOrder === 2 ? '平民' : '大貧民';
   if (finishOrder === 1) return '大富豪';
   if (finishOrder === 2) return '富豪';
   if (finishOrder === totalPlayers) return '大貧民';
@@ -304,28 +177,24 @@ export function assignRankLabel(finishOrder: number, totalPlayers: number): Play
 }
 
 export function finalizePlayerRankings(room: RoomState): void {
-  const total = room.players.length;
-  for (const p of room.players) {
+  const participants = room.players.filter(p => !p.isSpectator);
+  const total = participants.length;
+  for (const p of participants) {
     if (p.finishOrder !== null) {
       p.rank = assignRankLabel(p.finishOrder, total);
-      const earned = Math.max(1, total - p.finishOrder + 1);
-      p.score += earned;
+      p.score += Math.max(1, total - p.finishOrder + 1);
     }
   }
-  const topPlayer = room.players.find((p) => p.finishOrder === 1);
-  if (topPlayer) {
-    room.previousDaifugoId = topPlayer.id;
-  }
+  const topPlayer = participants.find((p) => p.finishOrder === 1);
+  if (topPlayer) room.previousDaifugoId = topPlayer.id;
 }
 
 export function checkAndHandleGameEnd(room: RoomState): boolean {
-  const activePlayers = room.players.filter((p) => p.finishOrder === null);
+  const activePlayers = room.players.filter((p) => p.finishOrder === null && !p.isSpectator);
   if (activePlayers.length <= 1) {
     if (activePlayers.length === 1) {
       const last = activePlayers[0];
-      const usedOrders = new Set(
-        room.players.map((p) => p.finishOrder).filter((o): o is number => o !== null)
-      );
+      const usedOrders = new Set(room.players.map((p) => p.finishOrder).filter((o): o is number => o !== null));
       let nextOrder = 1;
       while (usedOrders.has(nextOrder)) nextOrder++;
       last.finishOrder = nextOrder;
@@ -341,66 +210,40 @@ export function checkAndHandleGameEnd(room: RoomState): boolean {
   return false;
 }
 
-export function handlePlayerFinish(
-  room: RoomState,
-  player: Player,
-  finishingCards: Card[] = [],
-  isSpade3Return = false
-): void {
+export function handlePlayerFinish(room: RoomState, player: Player, finishingCards: Card[] = [], isSpade3Return = false): void {
   if (player.finishOrder !== null) return;
-
-  const total = room.players.length;
+  const total = room.players.filter(p => !p.isSpectator).length;
   let isFoul = false;
 
   if (room.rules.foulFinish && finishingCards.length > 0) {
     const reversed = isStrengthReversed(room);
     isFoul = finishingCards.some(
-      (c) =>
-        c.isJoker ||
-        (reversed ? c.rank === 3 : c.rank === 15) ||
-        (room.rules.eightCut && c.rank === 8) ||
-        isSpade3Return
+      (c) => c.isJoker || (reversed ? c.rank === 3 : c.rank === 15) || (room.rules.eightCut && c.rank === 8) || isSpade3Return
     );
   }
 
-  const existingOrders = room.players
-    .map((p) => p.finishOrder)
-    .filter((o): o is number => o !== null);
+  const existingOrders = room.players.map((p) => p.finishOrder).filter((o): o is number => o !== null);
 
   if (isFoul) {
     let bottomOrder = total;
-    while (existingOrders.includes(bottomOrder) && bottomOrder > 1) {
-      bottomOrder--;
-    }
+    while (existingOrders.includes(bottomOrder) && bottomOrder > 1) bottomOrder--;
     player.finishOrder = bottomOrder;
     player.isFoulFinished = true;
     player.hand = [];
     addLog(room, `⚠️ ${player.name} は反則あがりで最下位（${bottomOrder}位）になりました！`);
   } else {
     let topOrder = 1;
-    while (existingOrders.includes(topOrder)) {
-      topOrder++;
-    }
+    while (existingOrders.includes(topOrder)) topOrder++;
     player.finishOrder = topOrder;
     player.hand = [];
     addLog(room, `🎉 ${player.name} が ${topOrder}位 であがりました！`);
 
-    if (
-      room.rules.miyakoOchi &&
-      room.gameCount >= 2 &&
-      topOrder === 1 &&
-      room.previousDaifugoId &&
-      player.id !== room.previousDaifugoId
-    ) {
+    if (room.rules.miyakoOchi && room.gameCount >= 2 && topOrder === 1 && room.previousDaifugoId && player.id !== room.previousDaifugoId) {
       const prevDaifugo = room.players.find((p) => p.id === room.previousDaifugoId);
       if (prevDaifugo && prevDaifugo.finishOrder === null) {
-        const updatedOrders = room.players
-          .map((p) => p.finishOrder)
-          .filter((o): o is number => o !== null);
+        const updatedOrders = room.players.map((p) => p.finishOrder).filter((o): o is number => o !== null);
         let miyakoOrder = total;
-        while (updatedOrders.includes(miyakoOrder) && miyakoOrder > 1) {
-          miyakoOrder--;
-        }
+        while (updatedOrders.includes(miyakoOrder) && miyakoOrder > 1) miyakoOrder--;
         prevDaifugo.finishOrder = miyakoOrder;
         prevDaifugo.isFoulFinished = true;
         prevDaifugo.hand = [];
@@ -429,6 +272,8 @@ export function startNewGame(room: RoomState): void {
   room.logs = [];
 
   for (const p of room.players) {
+    p.isSpectator = false;
+    p.receivedCards = null;
     p.hand = [];
     p.finishOrder = null;
     p.isFoulFinished = false;
@@ -452,11 +297,8 @@ export function startNewGame(room: RoomState): void {
       const bestIds = new Set(bestTwo.map((c) => c.id));
       daihinmin.hand = daihinmin.hand.filter((c) => !bestIds.has(c.id));
       daifugo.hand = sortHand([...daifugo.hand, ...bestTwo], false);
-      room.pendingExchanges.push({
-        fromPlayerId: daifugo.id,
-        toPlayerId: daihinmin.id,
-        count: 2,
-      });
+      daifugo.receivedCards = { ids: bestTwo.map(c => c.id), reason: 'exchange', fromName: daihinmin.name };
+      room.pendingExchanges.push({ fromPlayerId: daifugo.id, toPlayerId: daihinmin.id, count: 2 });
       addLog(room, `${daihinmin.name}（大貧民）から ${daifugo.name}（大富豪）へ最強カード2枚が献上されました。`);
     }
 
@@ -468,11 +310,8 @@ export function startNewGame(room: RoomState): void {
         const bestOne = sorted.slice(-1);
         hinmin.hand = hinmin.hand.filter((c) => c.id !== bestOne[0].id);
         fugo.hand = sortHand([...fugo.hand, ...bestOne], false);
-        room.pendingExchanges.push({
-          fromPlayerId: fugo.id,
-          toPlayerId: hinmin.id,
-          count: 1,
-        });
+        fugo.receivedCards = { ids: bestOne.map(c => c.id), reason: 'exchange', fromName: hinmin.name };
+        room.pendingExchanges.push({ fromPlayerId: fugo.id, toPlayerId: hinmin.id, count: 1 });
         addLog(room, `${hinmin.name}（貧民）から ${fugo.name}（富豪）へ最強カード1枚が献上されました。`);
       }
     }
@@ -480,15 +319,12 @@ export function startNewGame(room: RoomState): void {
 
   let starterIndex = 0;
   if (room.gameCount === 1) {
-    const d3Idx = room.players.findIndex((p) =>
-      p.hand.some((c) => c.suit === 'diamonds' && c.rank === 3)
-    );
+    const d3Idx = room.players.findIndex((p) => p.hand.some((c) => c.suit === 'diamonds' && c.rank === 3));
     starterIndex = d3Idx >= 0 ? d3Idx : 0;
   } else {
     const dfIdx = room.players.findIndex((p) => p.rank === '大富豪');
     starterIndex = dfIdx >= 0 ? dfIdx : 0;
   }
-
   room.currentTurnIndex = starterIndex;
   room.turnStartedAt = Date.now();
   addLog(room, `第${room.gameCount}ゲーム開始！最初は ${room.players[starterIndex].name} の手番です。`);
@@ -497,7 +333,6 @@ export function startNewGame(room: RoomState): void {
 export function resolveCardExchange(room: RoomState, playerId: string, cardIds: string[]): boolean {
   const exIdx = room.pendingExchanges.findIndex((e) => e.fromPlayerId === playerId);
   if (exIdx === -1) return false;
-
   const ex = room.pendingExchanges[exIdx];
   const fromPlayer = room.players.find((p) => p.id === ex.fromPlayerId);
   const toPlayer = room.players.find((p) => p.id === ex.toPlayerId);
@@ -512,10 +347,10 @@ export function resolveCardExchange(room: RoomState, playerId: string, cardIds: 
       if (!chosen.some((x) => x.id === c.id)) chosen.push(c);
     }
   }
-
   const chosenIds = new Set(chosen.map((c) => c.id));
   fromPlayer.hand = fromPlayer.hand.filter((c) => !chosenIds.has(c.id));
   toPlayer.hand = sortHand([...toPlayer.hand, ...chosen], isStrengthReversed(room));
+  toPlayer.receivedCards = { ids: chosen.map(c => c.id), reason: 'exchange', fromName: fromPlayer.name };
 
   room.pendingExchanges.splice(exIdx, 1);
   room.turnStartedAt = Date.now();
@@ -523,31 +358,21 @@ export function resolveCardExchange(room: RoomState, playerId: string, cardIds: 
   return true;
 }
 
-export function playCards(
-  room: RoomState,
-  playerId: string,
-  cardIds: string[]
-): { ok: boolean; error?: string } {
+export function playCards(room: RoomState, playerId: string, cardIds: string[]): { ok: boolean; error?: string } {
   if (room.status !== 'playing') return { ok: false, error: '試合中ではありません' };
   if (room.pendingExchanges.length > 0) return { ok: false, error: 'カード交換の完了待ちです' };
   if (room.pendingAction) return { ok: false, error: '特殊効果の処理待ちです' };
 
   const playerIndex = room.players.findIndex((p) => p.id === playerId);
-  if (playerIndex === -1 || playerIndex !== room.currentTurnIndex) {
-    return { ok: false, error: 'あなたの手番ではありません' };
-  }
+  if (playerIndex === -1 || playerIndex !== room.currentTurnIndex) return { ok: false, error: 'あなたの手番ではありません' };
 
   const player = room.players[playerIndex];
   const uniqueIds = Array.from(new Set(cardIds));
   const selected = player.hand.filter((c) => uniqueIds.includes(c.id));
-  if (selected.length !== uniqueIds.length || selected.length === 0) {
-    return { ok: false, error: '選択されたカードが手札にありません' };
-  }
+  if (selected.length !== uniqueIds.length || selected.length === 0) return { ok: false, error: '選択されたカードがありません' };
 
   const check = canPlayCards(selected, room);
-  if (!check.valid || !check.analysis) {
-    return { ok: false, error: check.reason || 'そのカードは出せません' };
-  }
+  if (!check.valid || !check.analysis) return { ok: false, error: check.reason || 'そのカードは出せません' };
 
   if (room.rules.suitLock && room.tableCards.length > 0 && !check.analysis.isSpade3Return) {
     const prevNonJokers = room.tableCards.filter((c) => !c.isJoker);
@@ -555,11 +380,7 @@ export function playCards(
     if (prevNonJokers.length > 0 && currNonJokers.length > 0) {
       const prevSuits = prevNonJokers.map((c) => c.suit).sort();
       const currSuits = currNonJokers.map((c) => c.suit).sort();
-      if (
-        prevSuits.length === currSuits.length &&
-        prevSuits.every((s, i) => s === currSuits[i]) &&
-        !room.suitLock
-      ) {
+      if (prevSuits.length === currSuits.length && prevSuits.every((s, i) => s === currSuits[i]) && !room.suitLock) {
         room.suitLock = currSuits;
         addLog(room, '🔒 スートしばり発生！');
       }
@@ -577,35 +398,20 @@ export function playCards(
     addLog(room, room.isRevolution ? '🔄 革命発生！カードの強さが逆転しました！' : '🔄 革命返し！強さが元に戻りました！');
   }
 
-  // --- ジョーカーの仮想ランク（代用した数字）を使用して特殊効果を判定 ---
   const vRanks = check.analysis.virtualRanks;
-
   if (room.rules.elevenBack && vRanks.includes(11)) {
     room.isElevenBack = !room.isElevenBack;
     addLog(room, '⚡ 11バック発動！場が流れるまで強さが逆転します！');
   }
 
-  const hasEightCut =
-    check.analysis.isSpade3Return ||
-    (room.rules.eightCut && vRanks.includes(8));
-
-  const skipCount = room.rules.fiveSkip
-    ? vRanks.filter((r) => r === 5).length
-    : 0;
-
-  const sevenCount = room.rules.sevenPass
-    ? vRanks.filter((r) => r === 7).length
-    : 0;
-
-  const tenCount = room.rules.tenDiscard
-    ? vRanks.filter((r) => r === 10).length
-    : 0;
-  // -------------------------------------------------------------------
+  const hasEightCut = check.analysis.isSpade3Return || (room.rules.eightCut && vRanks.includes(8));
+  const skipCount = room.rules.fiveSkip ? vRanks.filter((r) => r === 5).length : 0;
+  const sevenCount = room.rules.sevenPass ? vRanks.filter((r) => r === 7).length : 0;
+  const tenCount = room.rules.tenDiscard ? vRanks.filter((r) => r === 10).length : 0;
 
   if (player.hand.length === 0) {
     handlePlayerFinish(room, player, selected, check.analysis.isSpade3Return);
     if (checkAndHandleGameEnd(room)) return { ok: true };
-
     if (hasEightCut) {
       clearTable(room);
       addLog(room, check.analysis.isSpade3Return ? '⚔️ スペ3返しで場が流れました！' : '✂️ 8切りで場が流れました！');
@@ -617,28 +423,16 @@ export function playCards(
     return { ok: true };
   }
 
-  const activeOthers = room.players.filter((p) => p.finishOrder === null && p.id !== player.id);
+  const activeOthers = room.players.filter((p) => p.finishOrder === null && p.id !== player.id && !p.isSpectator);
   if (sevenCount > 0 && activeOthers.length > 0) {
-    room.pendingAction = {
-      type: '7pass',
-      playerId: player.id,
-      count: Math.min(sevenCount, player.hand.length),
-      afterEightCut: hasEightCut,
-      afterSkipCount: skipCount,
-    };
+    room.pendingAction = { type: '7pass', playerId: player.id, count: Math.min(sevenCount, player.hand.length), afterEightCut: hasEightCut, afterSkipCount: skipCount };
     room.turnStartedAt = Date.now();
     addLog(room, `🎁 ${player.name} の7渡し（${room.pendingAction.count}枚選択中）`);
     return { ok: true };
   }
 
   if (tenCount > 0) {
-    room.pendingAction = {
-      type: '10discard',
-      playerId: player.id,
-      count: Math.min(tenCount, player.hand.length),
-      afterEightCut: hasEightCut,
-      afterSkipCount: skipCount,
-    };
+    room.pendingAction = { type: '10discard', playerId: player.id, count: Math.min(tenCount, player.hand.length), afterEightCut: hasEightCut, afterSkipCount: skipCount };
     room.turnStartedAt = Date.now();
     addLog(room, `🗑️ ${player.name} の10捨て（${room.pendingAction.count}枚選択中）`);
     return { ok: true };
@@ -649,25 +443,15 @@ export function playCards(
     addLog(room, check.analysis.isSpade3Return ? '⚔️ スペ3返し！続けて手番です。' : '✂️ 8切り！続けて手番です。');
     room.currentTurnIndex = playerIndex;
   } else {
-    if (skipCount > 0) {
-      addLog(room, `⏭️ 5飛ばしで ${skipCount}人 スキップ！`);
-    }
+    if (skipCount > 0) addLog(room, `⏭️ 5飛ばしで ${skipCount}人 スキップ！`);
     room.currentTurnIndex = findNextActivePlayerIndex(room, playerIndex, 1 + skipCount);
   }
-
   room.turnStartedAt = Date.now();
   return { ok: true };
 }
 
-export function resolvePendingAction(
-  room: RoomState,
-  playerId: string,
-  cardIds: string[]
-): { ok: boolean; error?: string } {
-  if (!room.pendingAction || room.pendingAction.playerId !== playerId) {
-    return { ok: false, error: '現在この操作は実行できません' };
-  }
-
+export function resolvePendingAction(room: RoomState, playerId: string, cardIds: string[]): { ok: boolean; error?: string } {
+  if (!room.pendingAction || room.pendingAction.playerId !== playerId) return { ok: false, error: '現在この操作は実行できません' };
   const action = room.pendingAction;
   const playerIndex = room.players.findIndex((p) => p.id === playerId);
   if (playerIndex === -1) return { ok: false, error: 'プレイヤーが見つかりません' };
@@ -693,6 +477,7 @@ export function resolvePendingAction(
     const receiver = room.players[nextIdx];
     if (receiver && receiver.id !== player.id) {
       receiver.hand = sortHand([...receiver.hand, ...chosen], isStrengthReversed(room));
+      receiver.receivedCards = { ids: chosen.map(c => c.id), reason: '7pass', fromName: player.name };
       addLog(room, `🎁 ${player.name} が ${receiver.name} にカード${chosen.length}枚を渡しました。`);
     }
   } else {
@@ -700,20 +485,14 @@ export function resolvePendingAction(
   }
 
   room.pendingAction = null;
-
   if (player.hand.length === 0) {
     handlePlayerFinish(room, player, [], false);
     if (checkAndHandleGameEnd(room)) return { ok: true };
-
     if (action.afterEightCut) {
       clearTable(room);
       addLog(room, '✂️ 8切りで場が流れました！');
     }
-    room.currentTurnIndex = findNextActivePlayerIndex(
-      room,
-      playerIndex,
-      action.afterEightCut ? 1 : 1 + action.afterSkipCount
-    );
+    room.currentTurnIndex = findNextActivePlayerIndex(room, playerIndex, action.afterEightCut ? 1 : 1 + action.afterSkipCount);
     room.turnStartedAt = Date.now();
     return { ok: true };
   }
@@ -723,38 +502,22 @@ export function resolvePendingAction(
     addLog(room, '✂️ 8切り！続けて手番です。');
     room.currentTurnIndex = playerIndex;
   } else {
-    if (action.afterSkipCount > 0) {
-      addLog(room, `⏭️ 5飛ばしで ${action.afterSkipCount}人 スキップ！`);
-    }
+    if (action.afterSkipCount > 0) addLog(room, `⏭️ 5飛ばしで ${action.afterSkipCount}人 スキップ！`);
     room.currentTurnIndex = findNextActivePlayerIndex(room, playerIndex, 1 + action.afterSkipCount);
   }
-
   room.turnStartedAt = Date.now();
   return { ok: true };
 }
 
-export function passTurn(
-  room: RoomState,
-  playerId: string,
-  isForced = false
-): { ok: boolean; error?: string } {
+export function passTurn(room: RoomState, playerId: string, isForced = false): { ok: boolean; error?: string } {
   if (room.status !== 'playing') return { ok: false, error: '試合中ではありません' };
-  if (room.pendingExchanges.length > 0 || room.pendingAction) {
-    return { ok: false, error: '特殊アクション中はパスできません' };
-  }
+  if (room.pendingExchanges.length > 0 || room.pendingAction) return { ok: false, error: '特殊アクション中はパスできません' };
 
   const playerIndex = room.players.findIndex((p) => p.id === playerId);
-  if (playerIndex === -1 || playerIndex !== room.currentTurnIndex) {
-    return { ok: false, error: 'あなたの手番ではありません' };
-  }
+  if (playerIndex === -1 || playerIndex !== room.currentTurnIndex) return { ok: false, error: 'あなたの手番ではありません' };
 
   const player = room.players[playerIndex];
-  addLog(
-    room,
-    isForced
-      ? `⏱️ ホストが ${player.name} を強制パスさせました（15秒以上操作なし）`
-      : `${player.name} がパスしました。`
-  );
+  addLog(room, isForced ? `⏱️ ホストが ${player.name} を強制パスさせました（15秒以上操作なし）` : `${player.name} がパスしました。`);
 
   const nextIndex = findNextActivePlayerIndex(room, playerIndex, 1);
   const nextPlayer = room.players[nextIndex];
@@ -762,10 +525,7 @@ export function passTurn(
   if (room.tableCards.length > 0 && room.lastPlayPlayerId) {
     const lastPlayerIndex = room.players.findIndex((p) => p.id === room.lastPlayPlayerId);
     const isBackToLastPlayer = nextPlayer && nextPlayer.id === room.lastPlayPlayerId;
-    const lastPlayerFinishedAndWrapped =
-      lastPlayerIndex !== -1 &&
-      room.players[lastPlayerIndex].finishOrder !== null &&
-      isIndexBetweenCircular(playerIndex, nextIndex, lastPlayerIndex, room.players.length);
+    const lastPlayerFinishedAndWrapped = lastPlayerIndex !== -1 && room.players[lastPlayerIndex].finishOrder !== null && isIndexBetweenCircular(playerIndex, nextIndex, lastPlayerIndex, room.players.length);
 
     if (isBackToLastPlayer || lastPlayerFinishedAndWrapped) {
       clearTable(room);
@@ -791,15 +551,12 @@ function isIndexBetweenCircular(from: number, to: number, target: number, total:
 export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
   const reversed = isStrengthReversed(room);
   const sorted = sortHand(cpu.hand, reversed);
-
   if (room.tableCards.length === 0) {
     const weakest = sorted[0];
     if (!weakest) return null;
     if (weakest.isJoker) return [weakest.id];
-    const sameRank = sorted.filter((c) => !c.isJoker && c.rank === weakest.rank);
-    return sameRank.map((c) => c.id);
+    return sorted.filter((c) => !c.isJoker && c.rank === weakest.rank).map((c) => c.id);
   }
-
   const needed = room.tableCards.length;
   if (needed === 1) {
     for (const c of sorted) {
@@ -807,7 +564,6 @@ export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
     }
     return null;
   }
-
   const byRank = new Map<number, Card[]>();
   for (const c of sorted) {
     if (c.isJoker) continue;
@@ -816,7 +572,6 @@ export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
     byRank.set(c.rank, arr);
   }
   const jokers = sorted.filter((c) => c.isJoker);
-
   for (const [, group] of byRank) {
     if (group.length >= needed) {
       const candidate = group.slice(0, needed);
@@ -826,6 +581,5 @@ export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
       if (canPlayCards(candidate, room).valid) return candidate.map((c) => c.id);
     }
   }
-
   return null;
 }

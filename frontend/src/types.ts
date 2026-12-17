@@ -9,6 +9,12 @@ export interface Card {
 
 export type PlayerRank = '大富豪' | '富豪' | '平民' | '貧民' | '大貧民';
 
+export interface ReceivedCards {
+  ids: string[];
+  reason: 'exchange' | '7pass';
+  fromName: string;
+}
+
 export interface Player {
   id: string;
   token: string;
@@ -18,6 +24,8 @@ export interface Player {
   isCpu: boolean;
   isBotSeat: boolean;
   connected: boolean;
+  isSpectator: boolean;
+  receivedCards: ReceivedCards | null;
   hand: Card[];
   finishOrder: number | null;
   rank: PlayerRank | null;
