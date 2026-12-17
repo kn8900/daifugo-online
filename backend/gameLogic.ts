@@ -108,6 +108,7 @@ interface PlayAnalysis {
   length: number;
   suits: Suit[];
   isSpade3Return: boolean;
+  virtualRanks: number[]; // ジョーカーが代用した後の実際の数字を格納
 }
 
 export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
@@ -118,6 +119,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
     length: 0,
     suits: [],
     isSpade3Return: false,
+    virtualRanks: [],
   };
 
   if (cards.length === 0) return invalid;
@@ -138,6 +140,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       length: 1,
       suits: ['spades'],
       isSpade3Return: true,
+      virtualRanks: [3],
     };
   }
 
@@ -153,6 +156,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       length: 1,
       suits: cards[0].isJoker ? [] : [cards[0].suit],
       isSpade3Return: false,
+      virtualRanks: [cards[0].isJoker ? 16 : cards[0].rank],
     };
   }
 
@@ -166,6 +170,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       length: cards.length,
       suits: [],
       isSpade3Return: false,
+      virtualRanks: Array(cards.length).fill(16),
     };
   }
 
@@ -179,6 +184,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       length: cards.length,
       suits: nonJokers.map((c) => c.suit),
       isSpade3Return: false,
+      virtualRanks: Array(cards.length).fill(firstRank),
     };
   }
 
@@ -189,7 +195,6 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
       return invalid;
     }
     const sortedRanks = nonJokers.map((c) => c.rank).sort((a, b) => a - b);
-    // 重複ランクチェック
     for (let i = 1; i < sortedRanks.length; i++) {
       if (sortedRanks[i] === sortedRanks[i - 1]) return invalid;
     }
@@ -207,6 +212,7 @@ export function analyzeCards(cards: Card[], room: RoomState): PlayAnalysis {
           length: cards.length,
           suits: [targetSuit],
           isSpade3Return: false,
+          virtualRanks: Array.from({ length: cards.length }, (_, i) => minRank + i),
         };
       }
     }
@@ -379,7 +385,6 @@ export function handlePlayerFinish(
     player.hand = [];
     addLog(room, `🎉 ${player.name} が ${topOrder}位 であがりました！`);
 
-    // 都落ち判定（2ゲーム目以降、前の大富豪以外が1位になった瞬間）
     if (
       room.rules.miyakoOchi &&
       room.gameCount >= 2 &&
@@ -438,7 +443,6 @@ export function startNewGame(room: RoomState): void {
     p.hand = sortHand(p.hand, false);
   }
 
-  // 2ゲーム目以降のカード交換
   if (room.rules.cardExchange && room.gameCount >= 2 && room.players.length >= 2) {
     const daifugo = room.players.find((p) => p.rank === '大富豪');
     const daihinmin = room.players.find((p) => p.rank === '大貧民');
@@ -474,7 +478,6 @@ export function startNewGame(room: RoomState): void {
     }
   }
 
-  // 開始プレイヤー決定（1ゲーム目は♦3所持者、2ゲーム目以降は大富豪）
   let starterIndex = 0;
   if (room.gameCount === 1) {
     const d3Idx = room.players.findIndex((p) =>
@@ -546,7 +549,6 @@ export function playCards(
     return { ok: false, error: check.reason || 'そのカードは出せません' };
   }
 
-  // しばり更新判定
   if (room.rules.suitLock && room.tableCards.length > 0 && !check.analysis.isSpade3Return) {
     const prevNonJokers = room.tableCards.filter((c) => !c.isJoker);
     const currNonJokers = selected.filter((c) => !c.isJoker);
@@ -564,42 +566,42 @@ export function playCards(
     }
   }
 
-  // 手札から場へ移動
   const selectedSet = new Set(selected.map((c) => c.id));
   player.hand = player.hand.filter((c) => !selectedSet.has(c.id));
   room.tableCards = selected;
   room.lastPlayPlayerId = player.id;
   addLog(room, `${player.name} が ${formatCards(selected)} を出しました。`);
 
-  // 革命判定（4枚以上）
   if (room.rules.revolution && selected.length >= 4) {
     room.isRevolution = !room.isRevolution;
     addLog(room, room.isRevolution ? '🔄 革命発生！カードの強さが逆転しました！' : '🔄 革命返し！強さが元に戻りました！');
   }
 
-  // 11バック判定
-  if (room.rules.elevenBack && selected.some((c) => !c.isJoker && c.rank === 11)) {
+  // --- ジョーカーの仮想ランク（代用した数字）を使用して特殊効果を判定 ---
+  const vRanks = check.analysis.virtualRanks;
+
+  if (room.rules.elevenBack && vRanks.includes(11)) {
     room.isElevenBack = !room.isElevenBack;
     addLog(room, '⚡ 11バック発動！場が流れるまで強さが逆転します！');
   }
 
   const hasEightCut =
     check.analysis.isSpade3Return ||
-    (room.rules.eightCut && selected.some((c) => !c.isJoker && c.rank === 8));
+    (room.rules.eightCut && vRanks.includes(8));
 
   const skipCount = room.rules.fiveSkip
-    ? selected.filter((c) => !c.isJoker && c.rank === 5).length
+    ? vRanks.filter((r) => r === 5).length
     : 0;
 
   const sevenCount = room.rules.sevenPass
-    ? selected.filter((c) => !c.isJoker && c.rank === 7).length
+    ? vRanks.filter((r) => r === 7).length
     : 0;
 
   const tenCount = room.rules.tenDiscard
-    ? selected.filter((c) => !c.isJoker && c.rank === 10).length
+    ? vRanks.filter((r) => r === 10).length
     : 0;
+  // -------------------------------------------------------------------
 
-  // 手札が0枚になったら即座にあがり処理（7渡し・10捨てより優先して詰み防止）
   if (player.hand.length === 0) {
     handlePlayerFinish(room, player, selected, check.analysis.isSpade3Return);
     if (checkAndHandleGameEnd(room)) return { ok: true };
@@ -615,7 +617,6 @@ export function playCards(
     return { ok: true };
   }
 
-  // 7渡し / 10捨て の保留アクション発生（手札が残っている場合のみ）
   const activeOthers = room.players.filter((p) => p.finishOrder === null && p.id !== player.id);
   if (sevenCount > 0 && activeOthers.length > 0) {
     room.pendingAction = {
@@ -643,7 +644,6 @@ export function playCards(
     return { ok: true };
   }
 
-  // 通常ターン進行
   if (hasEightCut) {
     clearTable(room);
     addLog(room, check.analysis.isSpade3Return ? '⚔️ スペ3返し！続けて手番です。' : '✂️ 8切り！続けて手番です。');
@@ -701,7 +701,6 @@ export function resolvePendingAction(
 
   room.pendingAction = null;
 
-  // 【修正3】7渡し・10捨てで手札が0枚になったら確実に上がり処理＆ターン進行
   if (player.hand.length === 0) {
     handlePlayerFinish(room, player, [], false);
     if (checkAndHandleGameEnd(room)) return { ok: true };
@@ -719,7 +718,6 @@ export function resolvePendingAction(
     return { ok: true };
   }
 
-  // 手札が残っている場合の通常ターン進行
   if (action.afterEightCut) {
     clearTable(room);
     addLog(room, '✂️ 8切り！続けて手番です。');
@@ -761,7 +759,6 @@ export function passTurn(
   const nextIndex = findNextActivePlayerIndex(room, playerIndex, 1);
   const nextPlayer = room.players[nextIndex];
 
-  // 場を流す判定（最後に出した人に手番が戻った場合、または最後に出した人が既に上がっていて1周した場合）
   if (room.tableCards.length > 0 && room.lastPlayPlayerId) {
     const lastPlayerIndex = room.players.findIndex((p) => p.id === room.lastPlayPlayerId);
     const isBackToLastPlayer = nextPlayer && nextPlayer.id === room.lastPlayPlayerId;
@@ -796,7 +793,6 @@ export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
   const sorted = sortHand(cpu.hand, reversed);
 
   if (room.tableCards.length === 0) {
-    // 一番弱いランクの同数字をまとめて出す
     const weakest = sorted[0];
     if (!weakest) return null;
     if (weakest.isJoker) return [weakest.id];
@@ -804,7 +800,6 @@ export function chooseCpuCards(room: RoomState, cpu: Player): string[] | null {
     return sameRank.map((c) => c.id);
   }
 
-  // 単体または同数字グループで出せる最弱の組み合わせを探す
   const needed = room.tableCards.length;
   if (needed === 1) {
     for (const c of sorted) {
