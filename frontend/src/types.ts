@@ -77,6 +77,7 @@ export interface RoomState {
   isElevenBack: boolean;
   suitLock: Suit[] | null;
   pendingAction: PendingAction | null;
+  pendingActionQueue: PendingAction[];
   pendingExchanges: PendingExchange[];
   previousDaifugoId: string | null;
   turnStartedAt: number;

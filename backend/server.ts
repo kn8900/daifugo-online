@@ -4,15 +4,25 @@ import { Server, Socket } from 'socket.io';
 import cors from 'cors';
 import path from 'path';
 import {
-  addLog, chooseCpuCards, DEFAULT_RULES, isStrengthReversed, passTurn, playCards, resolveCardExchange, resolvePendingAction, sortHand, startNewGame,
+  addLog,
+  chooseCpuCards,
+  DEFAULT_RULES,
+  isStrengthReversed,
+  passTurn,
+  playCards,
+  removePlayerFromRoom,
+  resolveCardExchange,
+  resolvePendingAction,
+  sortHand,
+  startNewGame,
 } from './gameLogic';
 import { GameRules, Player, RoomState } from './types';
 
 const app = express();
 app.use(cors());
-const distPath = path.resolve(__dirname, "../frontend/dist");
+const distPath = path.resolve(__dirname, '../frontend/dist');
 app.use(express.static(distPath));
-app.use((_req, res) => { res.sendFile(path.join(distPath, "index.html")); });
+app.use((_req, res) => { res.sendFile(path.join(distPath, 'index.html')); });
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, { cors: { origin: '*', methods: ['GET', 'POST'] } });
@@ -30,6 +40,18 @@ function clearCpuTimer(roomId: string): void {
   if (existing) { clearTimeout(existing); cpuTimers.delete(roomId); }
 }
 
+function transferHostIfNeeded(room: RoomState, leavingPlayerId: string): void {
+  if (room.hostId !== leavingPlayerId) return;
+  const nextHost =
+    room.players.find((p) => !p.isBotSeat && p.id !== leavingPlayerId && p.connected && !p.isCpu) ||
+    room.players.find((p) => !p.isBotSeat && p.id !== leavingPlayerId && p.connected) ||
+    room.players.find((p) => !p.isBotSeat && p.id !== leavingPlayerId);
+  if (nextHost) {
+    room.hostId = nextHost.id;
+    addLog(room, `👑 ${nextHost.originalName} が新しいホストになりました。`);
+  }
+}
+
 function scheduleAutomatedActions(room: RoomState): void {
   clearCpuTimer(room.roomId);
   if (room.status !== 'playing') return;
@@ -43,7 +65,7 @@ function scheduleAutomatedActions(room: RoomState): void {
       const currentRoom = rooms.get(room.roomId);
       if (!currentRoom || currentRoom.status !== 'playing') return;
       const p = currentRoom.players.find((pl) => pl.id === cpuExchange.fromPlayerId);
-      if (!p) return;
+      if (!p || !p.isCpu) return;
       const weakest = sortHand(p.hand, isStrengthReversed(currentRoom)).slice(0, cpuExchange.count).map((c) => c.id);
       resolveCardExchange(currentRoom, p.id, weakest);
       broadcastRoom(currentRoom);
@@ -61,7 +83,7 @@ function scheduleAutomatedActions(room: RoomState): void {
         const currentRoom = rooms.get(room.roomId);
         if (!currentRoom || !currentRoom.pendingAction) return;
         const p = currentRoom.players.find((pl) => pl.id === currentRoom.pendingAction?.playerId);
-        if (!p) return;
+        if (!p || !p.isCpu) return;
         const weakest = sortHand(p.hand, isStrengthReversed(currentRoom)).slice(0, currentRoom.pendingAction.count).map((c) => c.id);
         resolvePendingAction(currentRoom, p.id, weakest);
         broadcastRoom(currentRoom);
@@ -109,8 +131,18 @@ io.on('connection', (socket: Socket) => {
       socket.emit('errorMessage', 'そのルームIDはすでに使われています。「部屋に入る」をお試しください。');
       return;
     }
-    const hostPlayer: Player = { id: token, token, socketId: socket.id, name: cleanName, originalName: cleanName, isCpu: false, isBotSeat: false, connected: true, isSpectator: false, receivedCards: null, hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false };
-    const newRoom: RoomState = { roomId: cleanRoomId, hostId: hostPlayer.id, status: 'waiting', players: [hostPlayer], rules: { ...DEFAULT_RULES }, deckCount: 1, gameCount: 0, currentTurnIndex: 0, tableCards: [], lastPlayPlayerId: null, isRevolution: false, isElevenBack: false, suitLock: null, pendingAction: null, pendingExchanges: [], previousDaifugoId: null, turnStartedAt: Date.now(), logs: [`ルーム ${cleanRoomId} を作成しました。`] };
+    const hostPlayer: Player = {
+      id: token, token, socketId: socket.id, name: cleanName, originalName: cleanName,
+      isCpu: false, isBotSeat: false, connected: true, isSpectator: false, receivedCards: null,
+      hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false,
+    };
+    const newRoom: RoomState = {
+      roomId: cleanRoomId, hostId: hostPlayer.id, status: 'waiting', players: [hostPlayer],
+      rules: { ...DEFAULT_RULES }, deckCount: 1, gameCount: 0, currentTurnIndex: 0,
+      tableCards: [], lastPlayPlayerId: null, isRevolution: false, isElevenBack: false,
+      suitLock: null, pendingAction: null, pendingActionQueue: [], pendingExchanges: [],
+      previousDaifugoId: null, turnStartedAt: Date.now(), logs: [`ルーム ${cleanRoomId} を作成しました。`],
+    };
     rooms.set(cleanRoomId, newRoom);
     socket.join(cleanRoomId);
     socket.emit('joinedSuccess', { roomId: cleanRoomId, playerId: hostPlayer.id });
@@ -126,14 +158,16 @@ io.on('connection', (socket: Socket) => {
       socket.emit('errorMessage', '指定されたルームが見つかりません。');
       return;
     }
-    const existingSeat = room.players.find((p) => !p.isBotSeat && (p.token === token || ((!p.connected || p.isCpu) && p.originalName === cleanName)));
+    const existingSeat = room.players.find(
+      (p) => !p.isBotSeat && (p.token === token || (!p.connected && p.originalName === cleanName))
+    );
     if (existingSeat) {
       existingSeat.socketId = socket.id;
       existingSeat.connected = true;
       existingSeat.isCpu = false;
       existingSeat.name = existingSeat.originalName;
       socket.join(cleanRoomId);
-      addLog(room, `🔄 ${existingSeat.name} が再接続し、操作に復帰しました！`);
+      addLog(room, `🔄 ${existingSeat.originalName} が再接続し、プレイヤー操作に復帰しました！`);
       socket.emit('joinedSuccess', { roomId: cleanRoomId, playerId: existingSeat.id });
       broadcastRoom(room);
       return;
@@ -145,7 +179,11 @@ io.on('connection', (socket: Socket) => {
       return;
     }
     const isSpectator = room.status !== 'waiting';
-    const newPlayer: Player = { id: token, token, socketId: socket.id, name: cleanName, originalName: cleanName, isCpu: false, isBotSeat: false, connected: true, isSpectator, receivedCards: null, hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false };
+    const newPlayer: Player = {
+      id: token, token, socketId: socket.id, name: cleanName, originalName: cleanName,
+      isCpu: false, isBotSeat: false, connected: true, isSpectator, receivedCards: null,
+      hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false,
+    };
     room.players.push(newPlayer);
     socket.join(cleanRoomId);
     addLog(room, isSpectator ? `👀 ${cleanName} が観戦者として入室しました（次ゲームから参加します）。` : `${cleanName} が入室しました。`);
@@ -157,16 +195,107 @@ io.on('connection', (socket: Socket) => {
     const cleanRoomId = (roomId || '').trim().toUpperCase();
     const room = rooms.get(cleanRoomId);
     if (!room) { socket.emit('reconnectFailed'); return; }
-    const seat = room.players.find((p) => !p.isBotSeat && (p.token === playerToken || (playerName && (!p.connected || p.isCpu) && p.originalName === playerName)));
+    const seat = room.players.find(
+      (p) => !p.isBotSeat && (p.token === playerToken || (playerName && !p.connected && p.originalName === playerName))
+    );
     if (!seat) { socket.emit('reconnectFailed'); return; }
     seat.socketId = socket.id;
     seat.connected = true;
     seat.isCpu = false;
     seat.name = seat.originalName;
     socket.join(cleanRoomId);
-    addLog(room, `🔄 ${seat.name} が再接続しました。`);
+    addLog(room, `🔄 ${seat.originalName} が再接続し、プレイヤー操作に復帰しました！`);
     socket.emit('joinedSuccess', { roomId: cleanRoomId, playerId: seat.id });
     broadcastRoom(room);
+  });
+
+  // CPUモード ON / OFF 切り替え
+  socket.on('toggleCpuMode', ({ roomId }: { roomId: string }) => {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const player = room.players.find((p) => p.socketId === socket.id);
+    if (!player || player.isBotSeat || player.isSpectator) return;
+    player.isCpu = !player.isCpu;
+    player.name = player.isCpu ? `${player.originalName} (CPU)` : player.originalName;
+    addLog(
+      room,
+      player.isCpu
+        ? `🤖 ${player.originalName} がCPUモードをONにしました。`
+        : `👤 ${player.originalName} が手動操作に戻りました。`
+    );
+    broadcastRoom(room);
+  });
+
+  // 一時退出（CPU代行に切り替えて離脱、再接続でプレイヤーに戻る）
+  socket.on('tempLeaveRoom', ({ roomId }: { roomId: string }) => {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const player = room.players.find((p) => p.socketId === socket.id);
+    if (!player || player.isBotSeat) return;
+    player.isCpu = true;
+    player.connected = false;
+    player.socketId = '';
+    player.name = `${player.originalName} (CPU)`;
+    transferHostIfNeeded(room, player.id);
+    socket.leave(room.roomId);
+    addLog(room, `⏸ ${player.originalName} が一時退出しました（CPU代行中・再接続で復帰可能）。`);
+    socket.emit('leftRoom', { roomId: room.roomId, temporary: true });
+    broadcastRoom(room);
+  });
+
+  // ロビー退出 / 途中退出（試合・部屋から完全に削除）
+  socket.on('leaveRoom', ({ roomId }: { roomId: string }) => {
+    const room = rooms.get(roomId);
+    if (!room) {
+      socket.emit('leftRoom', { roomId, temporary: false, fromLobby: false });
+      return;
+    }
+    const player = room.players.find((p) => p.socketId === socket.id);
+    if (!player) {
+      socket.emit('leftRoom', { roomId, temporary: false, fromLobby: false });
+      return;
+    }
+    const wasWaiting = room.status === 'waiting';
+    socket.leave(room.roomId);
+    transferHostIfNeeded(room, player.id);
+    removePlayerFromRoom(room, player.id);
+    socket.emit('leftRoom', { roomId: room.roomId, temporary: false, fromLobby: wasWaiting });
+
+    if (room.players.filter((p) => !p.isBotSeat).length === 0) {
+      clearCpuTimer(room.roomId);
+      rooms.delete(room.roomId);
+      return;
+    }
+    broadcastRoom(room);
+  });
+
+  // ロビーを終了（解散）する（ホスト専用）
+  socket.on('closeLobby', ({ roomId }: { roomId: string }) => {
+    const room = rooms.get(roomId);
+    if (!room) {
+      socket.emit('lobbyClosed', { roomId, message: 'ロビーはすでに終了しています。' });
+      return;
+    }
+    const host = room.players.find((p) => p.id === room.hostId);
+    if (!host || host.socketId !== socket.id) {
+      socket.emit('errorMessage', 'ロビーを終了できるのはホストだけです。');
+      return;
+    }
+    if (room.status !== 'waiting') {
+      socket.emit('errorMessage', '試合中は「試合を途中終了」でロビーに戻ってから終了してください。');
+      return;
+    }
+    clearCpuTimer(room.roomId);
+    socket.to(room.roomId).emit('lobbyClosed', {
+      roomId: room.roomId,
+      message: 'ホストによりロビーが終了（解散）されました。',
+    });
+    socket.emit('lobbyClosed', {
+      roomId: room.roomId,
+      message: `ルーム ${room.roomId} を終了（解散）しました。`,
+    });
+    io.in(room.roomId).socketsLeave(room.roomId);
+    rooms.delete(room.roomId);
   });
 
   socket.on('addCpu', ({ roomId }: { roomId: string }) => {
@@ -177,7 +306,11 @@ io.on('connection', (socket: Socket) => {
     if (room.players.length >= 54 * room.deckCount) return;
     const cpuNum = room.players.filter((p) => p.isBotSeat).length + 1;
     const cpuId = `cpu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const cpuPlayer: Player = { id: cpuId, token: cpuId, socketId: '', name: `CPU ${cpuNum}`, originalName: `CPU ${cpuNum}`, isCpu: true, isBotSeat: true, connected: true, isSpectator: false, receivedCards: null, hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false };
+    const cpuPlayer: Player = {
+      id: cpuId, token: cpuId, socketId: '', name: `CPU ${cpuNum}`, originalName: `CPU ${cpuNum}`,
+      isCpu: true, isBotSeat: true, connected: true, isSpectator: false, receivedCards: null,
+      hand: [], finishOrder: null, rank: null, score: 0, isFoulFinished: false,
+    };
     room.players.push(cpuPlayer);
     broadcastRoom(room);
   });
@@ -199,7 +332,9 @@ io.on('connection', (socket: Socket) => {
     }
     if (!target.isBotSeat && !target.isCpu) {
       if (target.socketId) { io.to(target.socketId).emit('kickedToCpu'); target.socketId = ''; }
-      target.isCpu = true; target.connected = false; target.name = `${target.originalName} (CPU)`;
+      target.isCpu = true;
+      target.connected = false;
+      target.name = `${target.originalName} (CPU)`;
       addLog(room, `🤖 ${target.originalName} がCPU操作に交代しました。`);
       broadcastRoom(room);
     }
@@ -225,7 +360,7 @@ io.on('connection', (socket: Socket) => {
 
   socket.on('startGame', ({ roomId }: { roomId: string }) => {
     const room = rooms.get(roomId);
-    if (!room || room.players.filter(p => !p.isSpectator).length < 2) return;
+    if (!room || room.players.length < 2) return;
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host || host.socketId !== socket.id) return;
     startNewGame(room);
@@ -238,7 +373,15 @@ io.on('connection', (socket: Socket) => {
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host || host.socketId !== socket.id) return;
     clearCpuTimer(room.roomId);
-    room.status = 'waiting'; room.tableCards = []; room.lastPlayPlayerId = null; room.isRevolution = false; room.isElevenBack = false; room.suitLock = null; room.pendingAction = null; room.pendingExchanges = [];
+    room.status = 'waiting';
+    room.tableCards = [];
+    room.lastPlayPlayerId = null;
+    room.isRevolution = false;
+    room.isElevenBack = false;
+    room.suitLock = null;
+    room.pendingAction = null;
+    room.pendingActionQueue = [];
+    room.pendingExchanges = [];
     for (const p of room.players) { p.isSpectator = false; p.receivedCards = null; p.hand = []; p.finishOrder = null; p.isFoulFinished = false; }
     addLog(room, '🛑 ホストがゲームを途中終了し、ロビーに戻りました。');
     broadcastRoom(room);
@@ -250,7 +393,17 @@ io.on('connection', (socket: Socket) => {
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host || host.socketId !== socket.id) return;
     clearCpuTimer(room.roomId);
-    room.status = 'waiting'; room.gameCount = 0; room.tableCards = []; room.lastPlayPlayerId = null; room.isRevolution = false; room.isElevenBack = false; room.suitLock = null; room.pendingAction = null; room.pendingExchanges = []; room.previousDaifugoId = null;
+    room.status = 'waiting';
+    room.gameCount = 0;
+    room.tableCards = [];
+    room.lastPlayPlayerId = null;
+    room.isRevolution = false;
+    room.isElevenBack = false;
+    room.suitLock = null;
+    room.pendingAction = null;
+    room.pendingActionQueue = [];
+    room.pendingExchanges = [];
+    room.previousDaifugoId = null;
     for (const p of room.players) { p.isSpectator = false; p.receivedCards = null; p.hand = []; p.finishOrder = null; p.rank = null; p.score = 0; p.isFoulFinished = false; }
     addLog(room, 'ロビーに戻りました（スコアをリセットしました）。');
     broadcastRoom(room);
